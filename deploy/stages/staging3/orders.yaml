@@ -1,0 +1,4 @@
+app: orders
+replicas: 1
+image:
+  tag: ""

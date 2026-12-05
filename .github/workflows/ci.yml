@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ["deploy/stages/**"] # tag bumps by the deploy job don't rebuild
+  # Branch deployment: Actions > ci > Run workflow, pick the branch + a stage.
+  workflow_dispatch:
+    inputs:
+      stage: { type: choice, options: [staging, staging2, staging3], default: staging2 }
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: build ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: catalog, dir: services/catalog }
+          - { app: orders, dir: services/orders }
+          - { app: users, dir: services/users }
+          - { app: web, dir: web }
+    env:
+      ASTRO_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm ci && npm test
+        working-directory: ${{ matrix.dir }}
+
+      - name: Image name (GHCR needs lowercase)
+        env: { OWNER: "${{ github.repository_owner }}" }
+        run: echo "IMAGE=ghcr.io/${OWNER,,}/launchpad-${{ matrix.app }}" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.dir }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+  # GitOps: deploying = committing the new tag to main. Argo CD sees the commit and rolls the stage.
+  # push to main -> staging; manual run -> the chosen stage, with images built from the chosen branch.
+  deploy:
+    name: deploy ${{ inputs.stage || 'staging' }}
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.stage || 'staging' }}
+    concurrency: deploy
+    permissions:
+      contents: write
+    env:
+      STAGE: ${{ inputs.stage || 'staging' }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: main } # deploy state always lives on main, even for branch builds
+      - name: Point ${{ env.STAGE }} at this build's images
+        run: |
+          sed -i "s/^  tag: .*/  tag: ${GITHUB_SHA}/" deploy/stages/"$STAGE"/*.yaml
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy($STAGE): ${GITHUB_REF_NAME}@${GITHUB_SHA::7}"
+          git pull --rebase && git push

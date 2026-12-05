@@ -1,0 +1,40 @@
+# Local stand-in for GitHub: a git daemon Argo CD reads from (git://git.argocd/launchpad.git).
+# ponytail: emptyDir, so the repo is gone on pod restart; ./run.sh sync pushes it again.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git
+  namespace: argocd
+spec:
+  selector:
+    matchLabels: { app: git }
+  template:
+    metadata:
+      labels: { app: git }
+    spec:
+      containers:
+        - name: git
+          image: alpine:3
+          command: [sh, -c]
+          args:
+            - apk add --no-cache git-daemon >/dev/null &&
+              git init --bare /srv/git/launchpad.git &&
+              exec git daemon --reuseaddr --export-all --enable=receive-pack --base-path=/srv/git /srv/git
+          ports:
+            - containerPort: 9418
+          readinessProbe:
+            tcpSocket: { port: 9418 }
+          volumeMounts:
+            - { name: repo, mountPath: /srv/git }
+      volumes:
+        - { name: repo, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git
+  namespace: argocd
+spec:
+  selector: { app: git }
+  ports:
+    - port: 9418

@@ -1,0 +1,57 @@
+# Project launchpad: one shared Argo CD (ns: argocd), 3 stages, one namespace per stage.
+# Every file deploy/stages/<stage>/<app>.yaml becomes one Argo Application:
+#   folder name = stage = namespace, file = that app's Helm values for that stage.
+# Add an app: drop a file in each stage. Add a stage: new folder + destination below.
+#
+# Repo + GHCR images live under github.com/oltionzefi (only place the owner appears).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: launchpad
+  namespace: argocd
+spec:
+  sourceRepos: ["https://github.com/oltionzefi/launchpad.git"]
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: staging }
+    - { server: https://kubernetes.default.svc, namespace: staging2 }
+    - { server: https://kubernetes.default.svc, namespace: staging3 }
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: launchpad
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/oltionzefi/launchpad.git
+        revision: main
+        files:
+          - path: deploy/stages/*/*.yaml
+  template:
+    metadata:
+      name: "{{.path.basename}}-{{.app}}"
+    spec:
+      project: launchpad
+      source:
+        repoURL: https://github.com/oltionzefi/launchpad.git
+        targetRevision: main
+        path: deploy/chart
+        helm:
+          releaseName: "{{.app}}" # Service is named after the app, so web reaches http://catalog
+          valueFiles:
+            - "../stages/{{.path.basename}}/{{.path.filename}}"
+          parameters:
+            - name: image.repository
+              value: "ghcr.io/oltionzefi/launchpad-{{.app}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{.path.basename}}"
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]

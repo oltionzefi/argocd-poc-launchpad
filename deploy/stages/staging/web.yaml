@@ -1,0 +1,5 @@
+app: web
+replicas: 1
+probePath: /
+image:
+  tag: ""

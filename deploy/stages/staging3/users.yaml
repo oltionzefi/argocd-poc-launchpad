@@ -1,0 +1,4 @@
+app: users
+replicas: 1
+image:
+  tag: ""

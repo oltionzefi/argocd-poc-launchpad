@@ -1,0 +1,4 @@
+app: catalog
+replicas: 1
+image:
+  tag: ""

@@ -1,0 +1,54 @@
+---
+const services = {
+  catalog: process.env.CATALOG_URL ?? 'http://catalog/products',
+  orders: process.env.ORDERS_URL ?? 'http://orders/orders',
+  users: process.env.USERS_URL ?? 'http://users/users',
+};
+
+const results = await Promise.all(
+  Object.entries(services).map(async ([name, url]) => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      return { name, ok: res.ok, data: await res.json() };
+    } catch (e) {
+      return { name, ok: false, data: String(e.cause?.code ?? e.message) };
+    }
+  }),
+);
+const stage = process.env.STAGE ?? 'local';
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>launchpad · {stage}</title>
+  </head>
+  <body>
+    <header>
+      <h1>launchpad</h1>
+      <span class="stage">{stage}</span>
+    </header>
+    <main>
+      {results.map(({ name, ok, data }) => (
+        <section>
+          <h2>{name} <span class={ok ? 'up' : 'down'}>{ok ? 'up' : 'down'}</span></h2>
+          <pre>{JSON.stringify(data, null, 2)}</pre>
+        </section>
+      ))}
+    </main>
+  </body>
+</html>
+
+<style is:global>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1d2330; }
+  header { display: flex; align-items: center; gap: 1rem; padding: 1.25rem 2rem; background: #1d2330; color: #fff; }
+  h1 { margin: 0; font-size: 1.4rem; }
+  .stage { padding: .2rem .6rem; border-radius: 999px; background: #3b82f6; font-size: .85rem; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; padding: 2rem; }
+  section { background: #fff; border-radius: 10px; padding: 1rem 1.25rem; box-shadow: 0 1px 3px #0001; }
+  h2 { margin: 0 0 .5rem; font-size: 1.1rem; text-transform: capitalize; display: flex; justify-content: space-between; }
+  .up, .down { font-size: .75rem; padding: .15rem .5rem; border-radius: 999px; text-transform: none; }
+  .up { background: #dcfce7; color: #166534; }
+  .down { background: #fee2e2; color: #991b1b; }
+  pre { margin: 0; font-size: .8rem; overflow-x: auto; }
+</style>

@@ -1,0 +1,8 @@
+# Overridden per stage by deploy/stages/<stage>/<app>.yaml; image.repository is set by the ApplicationSet.
+replicas: 1
+image:
+  repository: ""
+  tag: "" # set per stage by CI (commit SHA); empty = stage not deployed yet
+port: 3000
+probePath: /healthz
+env: {}

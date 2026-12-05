@@ -1,0 +1,31 @@
+name: promote
+
+# Copies the image tags of one stage to the next: staging -> staging2 -> staging3.
+# Add required reviewers to the staging2/staging3 environments in repo settings to gate promotions.
+on:
+  workflow_dispatch:
+    inputs:
+      from: { type: choice, options: [staging, staging2], default: staging }
+      to: { type: choice, options: [staging2, staging3], default: staging2 }
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    name: ${{ inputs.from }} -> ${{ inputs.to }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.to }}
+    concurrency: deploy
+    env:
+      FROM: ${{ inputs.from }}
+      TO: ${{ inputs.to }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: scripts/promote.sh "$FROM" "$TO"
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy($TO): promote from $FROM" || { echo "already in sync"; exit 0; }
+          git pull --rebase && git push
