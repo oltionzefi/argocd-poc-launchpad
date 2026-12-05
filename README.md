@@ -18,7 +18,7 @@ Three Node.js services, one Astro frontend, one shared Argo CD, three stages.
 │   ├── argocd/launchpad.yaml   AppProject + ApplicationSet (one Application per stage file)
 │   └── local/git-server.yaml in-cluster git server: stands in for GitHub locally
 ├── .github/workflows/
-│   ├── ci.yml                test + build every app, push to GHCR, deploy main -> staging, any branch -> any stage (manual)
+│   ├── ci.yml                every branch: test + build + push to GHCR; main -> staging; branch -> staging2/3 (manual)
 │   └── promote.yml           manual: copy image tags staging -> staging2 -> staging3
 ├── run.sh                    everything local (./run.sh for help)
 └── scripts/promote.sh        used by promote.yml, runnable locally
@@ -27,20 +27,20 @@ Three Node.js services, one Astro frontend, one shared Argo CD, three stages.
 ## Flow
 
 ```
-PR ──> ci: npm test + docker build, per app
-main ──> ci: push ghcr.io/<owner>/launchpad-<app>:<sha>
-           └─> commit tag to deploy/stages/staging/*  ──> Argo CD syncs ns staging
+any branch push ──> ci: npm test + build + push ghcr.io/<owner>/launchpad-<app>:<sha>
+main push ──> ci ──> commit tag to deploy/stages/staging/*  ──> Argo CD syncs ns staging
 Actions > promote (staging -> staging2) ──> commit tags ──> Argo CD syncs ns staging2
 Actions > promote (staging2 -> staging3) ──> ...
-Actions > ci > Run workflow (branch X, stage S) ──> build X, push :<sha>, commit tags to S on main
+Actions > ci > Run workflow (branch X, staging2|3) ──> build X, commit tags to that stage on main
 ```
 
 Images are tagged only with the commit SHA (no `latest`), so every stage file pins exactly what runs.
 An empty `tag: ""` means the stage was never deployed; the chart refuses to render until it is.
 
-**Branch deployment**: Actions → ci → Run workflow → pick your branch and a stage (default `staging2`).
+**Stages**: `staging` = main, always. `staging2`/`staging3` = branches (or main via promote).
+**Branch deployment**: Actions → ci → Run workflow → pick your branch and `staging2`/`staging3`.
 Only the images come from the branch; the chart and stage config stay on `main`.
-The next push to `main` overwrites `staging`, so park branches on `staging2`/`staging3`.
+Running it from `main` deploys nothing: main reaches staging2/3 only via promote.
 
 Git is the source of truth. Deploying = a commit changing `image.tag`, so rollback = `git revert`.
 Each stage only moves when its own files change, so stages never affect each other.

@@ -1,14 +1,15 @@
 name: ci
 
+# Every branch push: test + build + push images.
+#   main             -> deploys staging (and only staging)
+#   any other branch -> Actions > ci > Run workflow, pick the branch + staging2/staging3
 on:
-  pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
     paths-ignore: ["deploy/stages/**"] # tag bumps by the deploy job don't rebuild
-  # Branch deployment: Actions > ci > Run workflow, pick the branch + a stage.
   workflow_dispatch:
     inputs:
-      stage: { type: choice, options: [staging, staging2, staging3], default: staging2 }
+      stage: { type: choice, options: [staging2, staging3], default: staging2 }
 
 permissions:
   contents: read
@@ -39,7 +40,6 @@ jobs:
         env: { OWNER: "${{ github.repository_owner }}" }
         run: echo "IMAGE=ghcr.io/${OWNER,,}/launchpad-${{ matrix.app }}" >> "$GITHUB_ENV"
       - uses: docker/login-action@v3
-        if: github.event_name != 'pull_request'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -47,15 +47,17 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.dir }}
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
 
   # GitOps: deploying = committing the new tag to main. Argo CD sees the commit and rolls the stage.
-  # push to main -> staging; manual run -> the chosen stage, with images built from the chosen branch.
+  # main reaches staging2/3 only through the promote workflow, never by a manual run here.
   deploy:
     name: deploy ${{ inputs.stage || 'staging' }}
     needs: build
-    if: github.event_name != 'pull_request'
+    if: >-
+      (github.event_name == 'push' && github.ref_name == 'main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name != 'main')
     runs-on: ubuntu-latest
     environment: ${{ inputs.stage || 'staging' }}
     concurrency: deploy
