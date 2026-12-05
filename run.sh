@@ -38,7 +38,7 @@ cmd_sync() { # push a snapshot of this folder to the in-cluster git server, poin
   git -C "$tmp" push -qf git://localhost:9418/launchpad.git main
 
   # Same ApplicationSet as GitHub mode; only the repo URL and the images differ.
-  sed -e 's#https://github.com/[^/]*/launchpad.git#git://git.argocd.svc.cluster.local/launchpad.git#' \
+  sed -e 's#https://github.com/[^"]*\.git#git://git.argocd.svc.cluster.local/launchpad.git#' \
       -e 's#value: "ghcr.io/[^/]*/launchpad-{{.app}}"#value: "launchpad-{{.app}}"\n            - name: image.tag\n              value: dev#' \
       deploy/argocd/launchpad.yaml | kubectl apply -f -
   kubectl -n argocd annotate applicationset launchpad argocd.argoproj.io/application-set-refresh=true --overwrite >/dev/null

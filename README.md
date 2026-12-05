@@ -60,7 +60,7 @@ and the images are built inside minikube (`launchpad-<app>:dev`):
 
 Real GitOps:
 
-1. Repo: `github.com/oltionzefi/launchpad` (owner set in `deploy/argocd/launchpad.yaml`).
+1. Repo: `github.com/oltionzefi/argocd-poc-launchpad` (owner set in `deploy/argocd/launchpad.yaml`).
 2. Merge to `main` → ci builds images and deploys `staging`.
 3. Make the GHCR packages public (or add an imagePullSecret), then `kubectl apply -f deploy/argocd/launchpad.yaml`.
 4. Promote via **Actions → promote**. Add required reviewers to the `staging2`/`staging3` environments to gate it.

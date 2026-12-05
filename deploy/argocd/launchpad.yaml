@@ -10,7 +10,7 @@ metadata:
   name: launchpad
   namespace: argocd
 spec:
-  sourceRepos: ["https://github.com/oltionzefi/launchpad.git"]
+  sourceRepos: ["https://github.com/oltionzefi/argocd-poc-launchpad.git"]
   destinations:
     - { server: https://kubernetes.default.svc, namespace: staging }
     - { server: https://kubernetes.default.svc, namespace: staging2 }
@@ -29,7 +29,7 @@ spec:
   goTemplateOptions: ["missingkey=error"]
   generators:
     - git:
-        repoURL: https://github.com/oltionzefi/launchpad.git
+        repoURL: https://github.com/oltionzefi/argocd-poc-launchpad.git
         revision: main
         files:
           - path: deploy/stages/*/*.yaml
@@ -39,7 +39,7 @@ spec:
     spec:
       project: launchpad
       source:
-        repoURL: https://github.com/oltionzefi/launchpad.git
+        repoURL: https://github.com/oltionzefi/argocd-poc-launchpad.git
         targetRevision: main
         path: deploy/chart
         helm:
