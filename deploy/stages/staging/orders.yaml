@@ -1,4 +1,4 @@
 app: orders
 replicas: 1
 image:
-  tag: 058bc31f597e24f913168e78357cb8b531748fda
+  tag: 7d1a3a910fcab58a967518f91cae4da6d60334a2
