@@ -1,4 +1,4 @@
 app: users
 replicas: 1
 image:
-  tag: ""
+  tag: f7eb8aa4455b6c5bc54822436898d6302635e262
