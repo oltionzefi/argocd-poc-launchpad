@@ -2,4 +2,4 @@ app: web
 replicas: 1
 probePath: /
 image:
-  tag: f7eb8aa4455b6c5bc54822436898d6302635e262
+  tag: a895e9fd1bbfb7c6d0d246478f24a82f175e72f6
