@@ -1,36 +1,61 @@
 name: ci
 
-# Every branch push: test + build + push images.
-#   main             -> deploys staging (and only staging)
-#   any other branch -> Actions > ci > Run workflow, pick the branch + staging2/staging3
+# Pull request: test + build + push images of the apps the PR changes. Deploys nothing. Nothing runs on main.
+# Deploy: Actions > ci > Run workflow, pick any branch + staging/staging2/staging3.
+#   Builds every app from that branch, then points the stage at those images.
 on:
-  push:
-    branches: ["**"]
-    paths-ignore: ["deploy/stages/**"] # tag bumps by the deploy job don't rebuild
+  pull_request:
   workflow_dispatch:
     inputs:
-      stage: { type: choice, options: [staging2, staging3], default: staging2 }
+      stage: { type: choice, options: [staging, staging2, staging3], default: staging }
 
 permissions:
   contents: read
   packages: write
 
+env:
+  # PR runs check out a merge commit; tag with the branch head so a later deploy of the branch finds the image
+  SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ $EVENT == workflow_dispatch ]]; then
+            changed=ALL # a deploy needs an image of every app at this SHA
+          else
+            changed=$(git diff --name-only "$BASE...$SHA") # what the PR changes vs. where it left the base
+          fi
+          out=()
+          for a in catalog:services/catalog orders:services/orders users:services/users web:web; do
+            dir=${a#*:}
+            [[ $changed == ALL ]] || grep -q "^$dir/" <<<"$changed" && out+=("{\"app\":\"${a%%:*}\",\"dir\":\"$dir\"}")
+          done
+          echo "matrix=[$(IFS=,; echo "${out[*]}")]" | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: build ${{ matrix.app }}
+    needs: changes
+    if: needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { app: catalog, dir: services/catalog }
-          - { app: orders, dir: services/orders }
-          - { app: users, dir: services/users }
-          - { app: web, dir: web }
+        include: ${{ fromJSON(needs.changes.outputs.matrix) }}
     env:
       ASTRO_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v5
+        with: { ref: "${{ env.SHA }}" }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: npm ci && npm test
@@ -48,32 +73,29 @@ jobs:
         with:
           context: ${{ matrix.dir }}
           push: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ env.SHA }}
 
   # GitOps: deploying = committing the new tag to main. Argo CD sees the commit and rolls the stage.
-  # main reaches staging2/3 only through the promote workflow, never by a manual run here.
   deploy:
-    name: deploy ${{ inputs.stage || 'staging' }}
+    name: deploy ${{ inputs.stage }}
     needs: build
-    if: >-
-      (github.event_name == 'push' && github.ref_name == 'main') ||
-      (github.event_name == 'workflow_dispatch' && github.ref_name != 'main')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    environment: ${{ inputs.stage || 'staging' }}
+    environment: ${{ inputs.stage }}
     concurrency: deploy
     permissions:
       contents: write
     env:
-      STAGE: ${{ inputs.stage || 'staging' }}
+      STAGE: ${{ inputs.stage }}
     steps:
       - uses: actions/checkout@v5
         with: { ref: main } # deploy state always lives on main, even for branch builds
       - name: Point ${{ env.STAGE }} at this build's images
         run: |
-          sed -i "s/^  tag: .*/  tag: ${GITHUB_SHA}/" deploy/stages/"$STAGE"/*.yaml
+          sed -i "s/^  tag: .*/  tag: ${SHA}/" deploy/stages/"$STAGE"/*.yaml
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "deploy($STAGE): ${GITHUB_REF_NAME}@${GITHUB_SHA::7}"
+          git commit -am "deploy($STAGE): ${GITHUB_REF_NAME}@${SHA::7}" || { echo "already deployed"; exit 0; }
           git pull --rebase && git push

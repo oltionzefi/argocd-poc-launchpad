@@ -18,8 +18,8 @@ Three Node.js services, one Astro frontend, one shared Argo CD, three stages.
 │   ├── argocd/launchpad.yaml   AppProject + ApplicationSet (one Application per stage file)
 │   └── local/git-server.yaml in-cluster git server: stands in for GitHub locally
 ├── .github/workflows/
-│   ├── ci.yml                every branch: test + build + push to GHCR; main -> staging; branch -> staging2/3 (manual)
-│   └── promote.yml           manual: copy image tags staging -> staging2 -> staging3
+│   ├── ci.yml                PR: test + build + push changed apps to GHCR; manual run: any branch -> any stage
+│   └── promote.yml           manual: copy image tags between stages (e.g. staging -> staging2/3)
 ├── run.sh                    everything local (./run.sh for help)
 └── scripts/promote.sh        used by promote.yml, runnable locally
 ```
@@ -27,20 +27,20 @@ Three Node.js services, one Astro frontend, one shared Argo CD, three stages.
 ## Flow
 
 ```
-any branch push ──> ci: npm test + build + push ghcr.io/<owner>/launchpad-<app>:<sha>
-main push ──> ci ──> commit tag to deploy/stages/staging/*  ──> Argo CD syncs ns staging
-Actions > promote (staging -> staging2) ──> commit tags ──> Argo CD syncs ns staging2
-Actions > promote (staging2 -> staging3) ──> ...
-Actions > ci > Run workflow (branch X, staging2|3) ──> build X, commit tags to that stage on main
+pull request ──> ci: detect changed apps ──> npm test + build + push ghcr.io/<owner>/launchpad-<app>:<sha>
+                 deploys nothing; pushes to main run nothing
+Actions > ci > Run workflow (branch X, staging|2|3) ──> build all apps of X, commit tags to that stage on main
+                                                      ──> Argo CD syncs that namespace
+Actions > promote (staging -> staging2|staging3, ...) ──> copy tags ──> Argo CD syncs the target
 ```
 
 Images are tagged only with the commit SHA (no `latest`), so every stage file pins exactly what runs.
 An empty `tag: ""` means the stage was never deployed; the chart refuses to render until it is.
 
-**Stages**: `staging` = main, always. `staging2`/`staging3` = branches (or main via promote).
-**Branch deployment**: Actions → ci → Run workflow → pick your branch and `staging2`/`staging3`.
+**Stages**: any branch (main included) can go to any of `staging`, `staging2`, `staging3`.
+**Deploy**: Actions → ci → Run workflow → pick the branch and the stage.
 Only the images come from the branch; the chart and stage config stay on `main`.
-Running it from `main` deploys nothing: main reaches staging2/3 only via promote.
+A PR only builds the apps whose folder it changes (diff vs. its base branch).
 
 Git is the source of truth. Deploying = a commit changing `image.tag`, so rollback = `git revert`.
 Each stage only moves when its own files change, so stages never affect each other.
@@ -61,12 +61,12 @@ and the images are built inside minikube (`launchpad-<app>:dev`):
 Real GitOps:
 
 1. Repo: `github.com/oltionzefi/argocd-poc-launchpad` (owner set in `deploy/argocd/launchpad.yaml`).
-2. Merge to `main` → ci builds images and deploys `staging`.
+2. Open a PR → ci builds the changed images. Actions → ci → Run workflow deploys a branch to a stage.
 3. Make the GHCR packages public (or add an imagePullSecret), then `kubectl apply -f deploy/argocd/launchpad.yaml`.
 4. Promote via **Actions → promote**. Add required reviewers to the `staging2`/`staging3` environments to gate it.
 
 ## Extend
 
-- **New service**: copy `services/catalog`, add it to the matrix in `ci.yml`, add `<name>.yaml` to each stage.
-- **New stage**: new folder in `deploy/stages/`, a destination in the AppProject, an option in `promote.yml`.
+- **New service**: copy `services/catalog`, add it to the app list in the `changes` job of `ci.yml`, add `<name>.yaml` to each stage.
+- **New stage**: new folder in `deploy/stages/`, a destination in the AppProject, an option in `ci.yml` and `promote.yml`.
 - **Per-stage config**: put it in the stage file (`replicas`, `env`, ...); promotion only moves the tag.
