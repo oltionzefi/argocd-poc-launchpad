@@ -1,4 +1,4 @@
 app: catalog
 replicas: 1
 image:
-  tag: ""
+  tag: 84ffb5178ab5fd4a2505e92dd522241bc05a0d10
