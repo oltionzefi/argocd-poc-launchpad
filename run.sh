@@ -27,7 +27,7 @@ cmd_build() { # build the 4 images inside minikube (:dev), restart whatever alre
 
 cmd_sync() { # push a snapshot of this folder to the in-cluster git server, point Argo CD at it
   tmp=$(mktemp -d)
-  tar --exclude=node_modules --exclude=dist --exclude=.astro -cf - . | tar -xf - -C "$tmp"
+  tar --exclude=.git --exclude=node_modules--exclude=dist --exclude=.astro -cf - . | tar -xf - -C "$tmp"
   git -C "$tmp" init -q -b main
   git -C "$tmp" add -A
   git -C "$tmp" -c user.name=local -c user.email=local@localhost commit -qm "local snapshot $(date +%T)"
