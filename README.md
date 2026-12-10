@@ -5,10 +5,10 @@ Three Node.js services, one Astro frontend, one shared Argo CD, three stages.
 ```
 .
 ├── services/                 Node.js APIs (no dependencies, node:http + node:test)
-│   ├── catalog/              GET /products
-│   ├── orders/               GET /orders
-│   └── users/                GET /users
-├── web/                      Astro (SSR, node adapter): renders data from all 3 services
+│   ├── catalog/              GET /products[?q,category,maxPrice]  /products/:id  /categories
+│   ├── orders/               GET /orders[?userId,status]  /orders/:id  /statuses, POST /orders
+│   └── users/                GET /users[?q]  /users/:id         (every service: GET / lists its routes)
+├── web/                      Astro (SSR): joins the 3 services (orders with customer, items, total)
 ├── deploy/
 │   ├── chart/                one Helm chart shared by every app (Deployment + Service)
 │   ├── stages/               one values file per stage x app, the only thing CI edits

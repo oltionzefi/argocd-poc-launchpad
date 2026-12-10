@@ -1,21 +1,41 @@
 ---
-const services = {
-  catalog: process.env.CATALOG_URL ?? 'http://catalog/products',
-  orders: process.env.ORDERS_URL ?? 'http://orders/orders',
-  users: process.env.USERS_URL ?? 'http://users/users',
+// Server-side calls over in-cluster DNS (http://catalog, ...); the *_URL env vars override it for local runs.
+const api = {
+  catalog: process.env.CATALOG_URL ?? 'http://catalog',
+  orders: process.env.ORDERS_URL ?? 'http://orders',
+  users: process.env.USERS_URL ?? 'http://users',
 };
-
-const results = await Promise.all(
-  Object.entries(services).map(async ([name, url]) => {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
-      return { name, ok: res.ok, data: await res.json() };
-    } catch (e) {
-      return { name, ok: false, data: String(e.cause?.code ?? e.message) };
-    }
-  }),
-);
 const stage = process.env.STAGE ?? 'local';
+
+const get = async (url) => {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    return { ok: res.ok, data: res.ok ? await res.json() : [] };
+  } catch {
+    return { ok: false, data: [] };
+  }
+};
+const [products, users, orders] = await Promise.all([
+  get(`${api.catalog}/products`),
+  get(`${api.users}/users`),
+  get(`${api.orders}/orders`),
+]);
+
+// Join the three services: orders with the user's name, the product names and the total.
+const productById = new Map(products.data.map((p) => [p.id, p]));
+const userById = new Map(users.data.map((u) => [u.id, u]));
+const euro = (n) => `€${n.toFixed(2)}`;
+const rows = orders.data.map((o) => {
+  const items = o.productIds.map((id) => productById.get(id));
+  return {
+    ...o,
+    user: userById.get(o.userId)?.name ?? `user ${o.userId}`,
+    items: items.map((p, i) => p?.name ?? `product ${o.productIds[i]}`).join(', '),
+    total: items.every(Boolean) ? euro(items.reduce((sum, p) => sum + p.price, 0)) : '?',
+  };
+});
+const ordersOf = (userId) => orders.data.filter((o) => o.userId === userId).length;
+const badge = (ok) => (ok ? 'up' : 'down');
 ---
 <html lang="en">
   <head>
@@ -29,12 +49,39 @@ const stage = process.env.STAGE ?? 'local';
       <span class="stage">{stage}</span>
     </header>
     <main>
-      {results.map(({ name, ok, data }) => (
-        <section>
-          <h2>{name} <span class={ok ? 'up' : 'down'}>{ok ? 'up' : 'down'}</span></h2>
-          <pre>{JSON.stringify(data, null, 2)}</pre>
-        </section>
-      ))}
+      <section class="wide">
+        <h2>orders <span class={badge(orders.ok)}>{badge(orders.ok)}</span></h2>
+        <table>
+          <tr><th>#</th><th>customer</th><th>items</th><th>total</th><th>status</th></tr>
+          {rows.map((o) => (
+            <tr>
+              <td>{o.id}</td>
+              <td>{o.user}</td>
+              <td>{o.items}</td>
+              <td>{o.total}</td>
+              <td><span class={`status ${o.status}`}>{o.status}</span></td>
+            </tr>
+          ))}
+        </table>
+      </section>
+
+      <section>
+        <h2>catalog <span class={badge(products.ok)}>{badge(products.ok)}</span></h2>
+        <table>
+          {products.data.map((p) => (
+            <tr><td>{p.name}</td><td class="muted">{p.category}</td><td>{euro(p.price)}</td></tr>
+          ))}
+        </table>
+      </section>
+
+      <section>
+        <h2>users <span class={badge(users.ok)}>{badge(users.ok)}</span></h2>
+        <table>
+          {users.data.map((u) => (
+            <tr><td>{u.name}</td><td class="muted">{u.email}</td><td>{ordersOf(u.id)} order{ordersOf(u.id) === 1 ? "" : "s"}</td></tr>
+          ))}
+        </table>
+      </section>
     </main>
   </body>
 </html>
@@ -44,11 +91,17 @@ const stage = process.env.STAGE ?? 'local';
   header { display: flex; align-items: center; gap: 1rem; padding: 1.25rem 2rem; background: #1d2330; color: #fff; }
   h1 { margin: 0; font-size: 1.4rem; }
   .stage { padding: .2rem .6rem; border-radius: 999px; background: #3b82f6; font-size: .85rem; }
-  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; padding: 2rem; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; padding: 2rem; }
   section { background: #fff; border-radius: 10px; padding: 1rem 1.25rem; box-shadow: 0 1px 3px #0001; }
+  .wide { grid-column: 1 / -1; }
   h2 { margin: 0 0 .5rem; font-size: 1.1rem; text-transform: capitalize; display: flex; justify-content: space-between; }
-  .up, .down { font-size: .75rem; padding: .15rem .5rem; border-radius: 999px; text-transform: none; }
-  .up { background: #dcfce7; color: #166534; }
+  .up, .down, .status { font-size: .75rem; padding: .15rem .5rem; border-radius: 999px; text-transform: none; }
+  .up, .delivered { background: #dcfce7; color: #166534; }
   .down { background: #fee2e2; color: #991b1b; }
-  pre { margin: 0; font-size: .8rem; overflow-x: auto; }
+  .paid { background: #fef3c7; color: #92400e; }
+  .shipped { background: #dbeafe; color: #1e40af; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th { text-align: left; font-size: .75rem; color: #64748b; font-weight: 500; }
+  th, td { padding: .4rem .5rem; border-bottom: 1px solid #eef0f3; }
+  .muted { color: #64748b; }
 </style>
